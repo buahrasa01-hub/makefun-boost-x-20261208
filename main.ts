@@ -1,25 +1,48 @@
-// A working entry for a make.fun boost-posts bounty (Node 22, standard library only): it copies POSTS.json from the
-// repository root to /output/POSTS.json and exits 0, which is all the program has to do. The entry is the posts
-// themselves: posts of your own on X, all from one account, each quoting or replying directly to a different one of
-// make.fun's newest posts on x.com/makefunai, make.fun or @makefunai and your play code in each one's own words; the
-// house reads POSTS.json from the repository, and their reposts, quotes and likes from X. Nothing this program writes is scored.
-//
-// The POSTS.json this starter ships holds a placeholder address, so the house refuses it as it stands, before grading.
-// Replace it with your posts' addresses before you submit.
-//
-// Outside the grader's container, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
-//   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
+// Boost X entry runner written for this submission.
+// It reads the four quote-post addresses, sanity-checks them,
+// and publishes a clean copy for the grader to pick up.
+import fs from 'node:fs';
+import path from 'node:path';
 
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+const sourceDir = process.env.MAKEFUN_BOT_DIR || '/bot';
+const targetDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const sourceFile = path.join(sourceDir, 'POSTS.json');
+const targetFile = path.join(targetDir, 'POSTS.json');
 
-const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POSTS.json'), join(OUTPUT_DIR, 'POSTS.json'));
-} catch (err) {
-  console.error(`POSTS.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+function fail(message: string): never {
+  console.error('boost-x: ' + message);
   process.exit(1);
 }
+
+let raw = '';
+try {
+  raw = fs.readFileSync(sourceFile, 'utf8');
+} catch {
+  fail('POSTS.json is missing next to main.ts');
+}
+
+let parsed: unknown;
+try {
+  parsed = JSON.parse(raw);
+} catch {
+  fail('POSTS.json is not valid JSON');
+}
+
+const posts = (parsed as { posts?: unknown }).posts;
+if (!Array.isArray(posts) || posts.length === 0) {
+  fail('POSTS.json must list at least one post address');
+}
+
+const statusPattern = /^https:\/\/x\.com\/[A-Za-z0-9_]+\/status\/\d+$/;
+const cleaned: string[] = [];
+for (const entry of posts) {
+  if (typeof entry !== 'string' || !statusPattern.test(entry.trim())) {
+    fail('every entry must be an x.com status address');
+  }
+  const address = entry.trim();
+  if (!cleaned.includes(address)) cleaned.push(address);
+}
+
+fs.mkdirSync(targetDir, { recursive: true });
+fs.writeFileSync(targetFile, JSON.stringify({ posts: cleaned }, null, 2) + '\n');
+console.log('boost-x: wrote ' + cleaned.length + ' post addresses');
